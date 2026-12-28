@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>발로란트 모바일 상점 & 야시장</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans KR', 'sans-serif'],
+                    },
+                    colors: {
+                        riot: {
+                            red: '#D13639',
+                            dark: '#0F1923',
+                            card: '#1F2326',
+                            surface: '#171C22',
+                            border: '#2B333C',
+                            accent: '#FF4655',
+                            gold: '#F5B841'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0F1923;
+            color: #ECE8E1;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .perspective {
+            perspective: 1000px;
+        }
+        .card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+            transform-style: preserve-3d;
+        }
+        .card-flipped .card-inner {
+            transform: rotateY(180deg);
+        }
+        .card-front, .card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            border-radius: 0.75rem;
+        }
+        .card-back {
+            transform: rotateY(180deg);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ================= 로그인 화면 ================= -->
+    <div id="login-screen" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
+        <div class="w-full max-w-md bg-white text-gray-900 rounded-2xl shadow-2xl p-6 sm:p-10 relative overflow-hidden">
+            <div class="flex flex-col items-center mb-8">
+                <div class="w-12 h-12 bg-riot-red rounded-xl flex items-center justify-center mb-4 shadow-md">
+                    <i class="fa-solid fa-fist-raised text-white text-2xl"></i>
+                </div>
+                <h1 class="text-2xl font-black tracking-tight text-gray-900">로그인</h1>
+                <p class="text-xs text-gray-500 mt-1">Riot 계정으로 발로란트 상점 확인</p>
+            </div>
+
+            <form id="login-form" class="space-y-4">
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">계정 이름 (Riot ID)</label>
+                    <input type="text" id="riot-id" placeholder="아이디 입력" required
+                        class="w-full bg-gray-100 border-2 border-transparent focus:border-gray-900 focus:bg-white rounded-xl px-4 py-3.5 text-sm font-semibold outline-none transition">
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">비밀번호</label>
+                    <input type="password" id="riot-pw" placeholder="비밀번호 입력" required
+                        class="w-full bg-gray-100 border-2 border-transparent focus:border-gray-900 focus:bg-white rounded-xl px-4 py-3.5 text-sm font-semibold outline-none transition">
+                </div>
+
+                <div id="error-box" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-semibold"></div>
+
+                <div class="pt-4 flex flex-col items-center">
+                    <button type="submit" id="login-btn"
+                        class="w-16 h-16 rounded-2xl bg-riot-red hover:bg-red-700 active:scale-95 text-white flex items-center justify-center shadow-lg transition disabled:opacity-50">
+                        <i id="login-icon" class="fa-solid fa-arrow-right text-2xl"></i>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ================= 메인 상점 화면 ================= -->
+    <div id="store-screen" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto pb-12">
+        <header class="sticky top-0 z-30 bg-riot-dark/95 backdrop-blur border-b border-riot-border px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-riot-accent flex items-center justify-center shadow">
+                    <i class="fa-solid fa-crosshairs text-white text-lg"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h2 id="user-display" class="text-sm font-bold text-white leading-tight">Player#KR1</h2>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">실시간 연동</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400">발로란트 모바일 상점</p>
+                </div>
+            </div>
+            <button id="logout-btn" class="px-3 py-2 rounded-lg bg-riot-card hover:bg-gray-700 text-xs font-semibold text-gray-300 border border-riot-border transition">
+                <i class="fa-solid fa-right-from-bracket mr-1"></i> 로그아웃
+            </button>
+        </header>
+
+        <div class="px-4 pt-4">
+            <div class="grid grid-cols-2 gap-2 p-1 bg-riot-surface rounded-xl border border-riot-border">
+                <button id="tab-daily" class="tab-btn py-2.5 rounded-lg text-sm font-bold transition bg-riot-accent text-white shadow">
+                    <i class="fa-solid fa-store mr-1.5"></i> 일일 상점
+                </button>
+                <button id="tab-night" class="tab-btn py-2.5 rounded-lg text-sm font-bold transition text-gray-400 hover:text-white">
+                    <i class="fa-solid fa-moon mr-1.5"></i> 야.시장
+                </button>
+            </div>
+        </div>
+
+        <div class="px-4 mt-4 flex items-center justify-between text-xs text-gray-400">
+            <span id="section-title" class="font-bold text-gray-200">오늘의 추천 스킨 (4)</span>
+            <div class="flex items-center gap-1.5 bg-riot-card px-2.5 py-1 rounded-md border border-riot-border">
+                <i class="fa-regular fa-clock text-riot-accent"></i>
+                <span id="countdown-timer" class="font-mono font-bold text-gray-200">--:--:--</span>
+            </div>
+        </div>
+
+        <main id="daily-section" class="px-4 mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4"></main>
+        <main id="night-section" class="hidden px-4 mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3"></main>
+    </div>
+
+    <script>
+        const loginScreen = document.getElementById('login-screen');
+        const storeScreen = document.getElementById('store-screen');
+        const loginForm = document.getElementById('login-form');
+        const loginBtn = document.getElementById('login-btn');
+        const loginIcon = document.getElementById('login-icon');
+        const errorBox = document.getElementById('error-box');
+        const logoutBtn = document.getElementById('logout-btn');
+        const userDisplay = document.getElementById('user-display');
+        const tabDaily = document.getElementById('tab-daily');
+        const tabNight = document.getElementById('tab-night');
+        const dailySection = document.getElementById('daily-section');
+        const nightSection = document.getElementById('night-section');
+        const sectionTitle = document.getElementById('section-title');
+        const countdownTimer = document.getElementById('countdown-timer');
+
+        let timerInterval = null;
+
+        function startTimer(seconds) {
+            if (timerInterval) clearInterval(timerInterval);
+            let remaining = seconds > 0 ? seconds : 0;
+            function update() {
+                const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
+                const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
+                const s = String(remaining % 60).padStart(2, '0');
+                countdownTimer.textContent = `${h}:${m}:${s}`;
+                if (remaining > 0) remaining--;
+            }
+            update();
+            timerInterval = setInterval(update, 1000);
+        }
+
+        function renderDaily(skins) {
+            if (!skins || skins.length === 0) {
+                dailySection.innerHTML = `<div class="col-span-full text-center py-12 text-gray-400 text-sm">표시할 일일 상점 스킨이 없습니다.</div>`;
+                return;
+            }
+            dailySection.innerHTML = skins.map(skin => `
+                <div class="bg-riot-card rounded-2xl border border-riot-border overflow-hidden shadow-lg flex flex-col justify-between p-4">
+                    <div class="flex items-start justify-between mb-2">
+                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">${skin.tier || 'Daily'}</span>
+                        <div class="flex items-center gap-1 text-sm font-black text-white">
+                            <i class="fa-solid fa-gem text-cyan-400 text-xs"></i>
+                            <span>${Number(skin.vp).toLocaleString()}</span>
+                        </div>
+                    </div>
+                    <div class="h-32 flex items-center justify-center my-2">
+                        <img src="${skin.icon || 'https://placehold.co/400x160/1f2937/9ca3af?text=No+Image'}" alt="${skin.name}" class="max-h-full max-w-full object-contain">
+                    </div>
+                    <div class="pt-2 border-t border-riot-border/60">
+                        <h3 class="text-sm font-bold text-gray-100 truncate">${skin.name}</h3>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderNight(skins) {
+            if (!skins || skins.length === 0) {
+                nightSection.innerHTML = `<div class="col-span-full text-center py-12 text-gray-400 text-sm">현재 열린 야.시장이 없습니다.</div>`;
+                return;
+            }
+            nightSection.innerHTML = skins.map(skin => `
+                <div class="perspective h-48 cursor-pointer select-none" onclick="this.classList.toggle('card-flipped')">
+                    <div class="card-inner">
+                        <div class="card-front bg-gradient-to-br from-indigo-900 via-purple-900 to-riot-card border border-purple-500/40 flex flex-col items-center justify-center p-3 shadow-lg">
+                            <i class="fa-solid fa-sparkles text-purple-300 text-2xl mb-2"></i>
+                            <span class="text-xs font-bold text-purple-100">탭하여 열기</span>
+                        </div>
+                        <div class="card-back bg-riot-card border border-amber-500/50 p-3 flex flex-col justify-between shadow-xl">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-black text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">-${skin.discount}%</span>
+                                <span class="text-[10px] text-gray-400 line-through">${Number(skin.vp).toLocaleString()}</span>
+                            </div>
+                            <div class="h-20 flex items-center justify-center">
+                                <img src="${skin.icon || 'https://placehold.co/300x140/1f2937/9ca3af?text=No+Image'}" alt="${skin.name}" class="max-h-full max-w-full object-contain">
+                            </div>
+                            <div>
+                                <p class="text-[11px] font-bold text-white truncate">${skin.name}</p>
+                                <p class="text-xs font-black text-amber-400 flex items-center gap-1 mt-0.5">
+                                    <i class="fa-solid fa-gem text-[10px]"></i>
+                                    ${Number(skin.discounted_vp).toLocaleString()} VP
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('riot-id').value.trim();
+            const password = document.getElementById('riot-pw').value.trim();
+
+            errorBox.classList.add('hidden');
+            loginBtn.disabled = true;
+            loginIcon.className = 'fa-solid fa-spinner fa-spin text-2xl';
+
+            try {
+                const res = await fetch('/api/store', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password, region: 'kr' })
+                });
+
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || '로그인 또는 상점 조회에 실패했습니다.');
+                }
+
+                userDisplay.textContent = data.user || username;
+                renderDaily(data.daily_skins);
+                renderNight(data.night_market_skins);
+                startTimer(data.remaining_seconds || 0);
+
+                loginScreen.classList.add('hidden');
+                storeScreen.classList.remove('hidden');
+            } catch (err) {
+                errorBox.textContent = err.message || '서버에 연결할 수 없습니다.';
+                errorBox.classList.remove('hidden');
+            } finally {
+                loginBtn.disabled = false;
+                loginIcon.className = 'fa-solid fa-arrow-right text-2xl';
+            }
+        });
+
+        logoutBtn.addEventListener('click', () => {
+            if (timerInterval) clearInterval(timerInterval);
+            storeScreen.classList.add('hidden');
+            loginScreen.classList.remove('hidden');
+            document.getElementById('riot-pw').value = '';
+        });
+
+        tabDaily.addEventListener('click', () => {
+            tabDaily.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition bg-riot-accent text-white shadow';
+            tabNight.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition text-gray-400 hover:text-white';
+            dailySection.classList.remove('hidden');
+            nightSection.classList.add('hidden');
+            sectionTitle.textContent = '오늘의 추천 스킨 (4)';
+        });
+
+        tabNight.addEventListener('click', () => {
+            tabNight.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition bg-purple-600 text-white shadow';
+            tabDaily.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition text-gray-400 hover:text-white';
+            nightSection.classList.remove('hidden');
+            dailySection.classList.add('hidden');
+            sectionTitle.textContent = '야.시장 (카드를 탭하여 확인)';
+        });
+    </script>
+</body>
+</html>
