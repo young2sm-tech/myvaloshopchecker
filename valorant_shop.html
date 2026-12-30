@@ -1,296 +1,204 @@
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>발로란트 모바일 상점 & 야시장</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
-    
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'Noto Sans KR', 'sans-serif'],
-                    },
-                    colors: {
-                        riot: {
-                            red: '#D13639',
-                            dark: '#0F1923',
-                            card: '#1F2326',
-                            surface: '#171C22',
-                            border: '#2B333C',
-                            accent: '#FF4655',
-                            gold: '#F5B841'
-                        }
+import re
+import os
+import requests
+from flask import Flask, request, jsonify, send_from_directory
+from flask_cors import CORS
+
+# Flask 앱 초기화 및 CORS 허용
+app = Flask(__name__, static_folder='.')
+CORS(app)
+
+# 발로란트 비공식 API 및 라이엇 인증 엔드포인트
+ENTITLEMENTS_URL = "https://entitlements.auth.riotgames.com/api/token/v1"
+USERINFO_URL = "https://auth.riotgames.com/userinfo"
+PAS_GEO_URL = "https://riot-geo.pas.si.riotgames.com/pas/v1/product/valorant"
+SKINS_API_URL = "https://valorant-api.com/v1/weapons/skins?language=ko-KR"
+VERSION_API_URL = "https://valorant-api.com/v1/version"
+
+# 스킨 정보 메모리 캐시
+SKIN_CACHE = {}
+
+def get_riot_client_version():
+    """최신 발로란트 클라이언트 버전 문자열을 가져옵니다."""
+    try:
+        res = requests.get(VERSION_API_URL, timeout=10)
+        if res.status_code == 200:
+            return res.json()["data"]["riotClientVersion"]
+    except Exception:
+        pass
+    return "release-09.00-shipping-10-2600000"
+
+def load_skin_database():
+    """valorant-api.com에서 한글 스킨 이름, 이미지, 등급 정보를 캐싱합니다."""
+    global SKIN_CACHE
+    if SKIN_CACHE:
+        return SKIN_CACHE
+
+    try:
+        res = requests.get(SKINS_API_URL, timeout=15)
+        if res.status_code == 200:
+            data = res.json()["data"]
+            for skin in data:
+                levels = skin.get("levels", [])
+                if levels:
+                    level_uuid = levels[0].get("uuid")
+                    SKIN_CACHE[level_uuid] = {
+                        "name": skin.get("displayName", "알 수 없는 스킨"),
+                        "icon": levels[0].get("displayIcon") or skin.get("displayIcon"),
+                        "tier_uuid": skin.get("contentTierUuid")
                     }
-                }
-            }
-        }
-    </script>
-    <style>
-        body {
-            background-color: #0F1923;
-            color: #ECE8E1;
-            -webkit-tap-highlight-color: transparent;
-        }
-        .perspective {
-            perspective: 1000px;
-        }
-        .card-inner {
-            position: relative;
-            width: 100%;
-            height: 100%;
-            transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
-            transform-style: preserve-3d;
-        }
-        .card-flipped .card-inner {
-            transform: rotateY(180deg);
-        }
-        .card-front, .card-back {
-            position: absolute;
-            width: 100%;
-            height: 100%;
-            -webkit-backface-visibility: hidden;
-            backface-visibility: hidden;
-            border-radius: 0.75rem;
-        }
-        .card-back {
-            transform: rotateY(180deg);
-        }
-    </style>
-</head>
-<body class="min-h-screen flex flex-col">
+    except Exception as e:
+        print(f"[경고] 스킨 데이터베이스 로드 실패: {e}")
+    return SKIN_CACHE
 
-    <!-- ================= 로그인 화면 ================= -->
-    <div id="login-screen" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
-        <div class="w-full max-w-md bg-white text-gray-900 rounded-2xl shadow-2xl p-6 sm:p-10 relative overflow-hidden">
-            <div class="flex flex-col items-center mb-8">
-                <div class="w-12 h-12 bg-riot-red rounded-xl flex items-center justify-center mb-4 shadow-md">
-                    <i class="fa-solid fa-fist-raised text-white text-2xl"></i>
-                </div>
-                <h1 class="text-2xl font-black tracking-tight text-gray-900">로그인</h1>
-                <p class="text-xs text-gray-500 mt-1">Riot 계정으로 발로란트 상점 확인</p>
-            </div>
+def authenticate_with_token(token_input):
+    """사용자가 붙여넣은 리다이렉트 URL(또는 토큰)에서 인증 정보를 추출합니다."""
+    # URL 안에 포함된 access_token 추출 (직접 토큰만 붙여넣은 경우도 지원)
+    access_match = re.search(r"access_token=([^&\s]+)", token_input)
+    access_token = access_match.group(1) if access_match else token_input.strip()
 
-            <form id="login-form" class="space-y-4">
-                <div>
-                    <label class="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">계정 이름 (Riot ID)</label>
-                    <input type="text" id="riot-id" placeholder="아이디 입력" required
-                        class="w-full bg-gray-100 border-2 border-transparent focus:border-gray-900 focus:bg-white rounded-xl px-4 py-3.5 text-sm font-semibold outline-none transition">
-                </div>
+    if not access_token or not access_token.startswith("eyJ"):
+        raise Exception("올바른 로그인 주소가 아닙니다. 로그인 완료 후 주소창의 전체 주소를 복사해 붙여넣어 주세요.")
 
-                <div>
-                    <label class="block text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">비밀번호</label>
-                    <input type="password" id="riot-pw" placeholder="비밀번호 입력" required
-                        class="w-full bg-gray-100 border-2 border-transparent focus:border-gray-900 focus:bg-white rounded-xl px-4 py-3.5 text-sm font-semibold outline-none transition">
-                </div>
+    id_match = re.search(r"id_token=([^&\s]+)", token_input)
+    id_token = id_match.group(1) if id_match else None
 
-                <div id="error-box" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-semibold"></div>
+    session = requests.Session()
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {access_token}",
+        "User-Agent": "RiotClient/63.0.9.4909983.4789131 rso-auth (Windows;10;;Professional, x64)"
+    }
 
-                <div class="pt-4 flex flex-col items-center">
-                    <button type="submit" id="login-btn"
-                        class="w-16 h-16 rounded-2xl bg-riot-red hover:bg-red-700 active:scale-95 text-white flex items-center justify-center shadow-lg transition disabled:opacity-50">
-                        <i id="login-icon" class="fa-solid fa-arrow-right text-2xl"></i>
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
+    # 1. Entitlements Token 발급
+    ent_res = session.post(ENTITLEMENTS_URL, json={}, headers=headers, timeout=10)
+    if ent_res.status_code != 200 or "entitlements_token" not in ent_res.json():
+        raise Exception("토큰이 만료되었거나 유효하지 않습니다. 1단계 로그인을 다시 진행해 주세요.")
+    entitlements_token = ent_res.json()["entitlements_token"]
 
-    <!-- ================= 메인 상점 화면 ================= -->
-    <div id="store-screen" class="hidden flex-1 flex flex-col max-w-4xl w-full mx-auto pb-12">
-        <header class="sticky top-0 z-30 bg-riot-dark/95 backdrop-blur border-b border-riot-border px-4 py-3 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-lg bg-riot-accent flex items-center justify-center shadow">
-                    <i class="fa-solid fa-crosshairs text-white text-lg"></i>
-                </div>
-                <div>
-                    <div class="flex items-center gap-2">
-                        <h2 id="user-display" class="text-sm font-bold text-white leading-tight">Player#KR1</h2>
-                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">실시간 연동</span>
-                    </div>
-                    <p class="text-[11px] text-gray-400">발로란트 모바일 상점</p>
-                </div>
-            </div>
-            <button id="logout-btn" class="px-3 py-2 rounded-lg bg-riot-card hover:bg-gray-700 text-xs font-semibold text-gray-300 border border-riot-border transition">
-                <i class="fa-solid fa-right-from-bracket mr-1"></i> 로그아웃
-            </button>
-        </header>
+    # 2. 유저 PUUID 및 닉네임#태그 조회
+    user_res = session.get(USERINFO_URL, headers=headers, timeout=10)
+    if user_res.status_code != 200:
+        raise Exception("유저 정보를 불러오지 못했습니다.")
+    user_info = user_res.json()
+    puuid = user_info["sub"]
+    game_name = user_info.get("acct", {}).get("game_name", "Player")
+    tag_line = user_info.get("acct", {}).get("tag_line", "")
 
-        <div class="px-4 pt-4">
-            <div class="grid grid-cols-2 gap-2 p-1 bg-riot-surface rounded-xl border border-riot-border">
-                <button id="tab-daily" class="tab-btn py-2.5 rounded-lg text-sm font-bold transition bg-riot-accent text-white shadow">
-                    <i class="fa-solid fa-store mr-1.5"></i> 일일 상점
-                </button>
-                <button id="tab-night" class="tab-btn py-2.5 rounded-lg text-sm font-bold transition text-gray-400 hover:text-white">
-                    <i class="fa-solid fa-moon mr-1.5"></i> 야.시장
-                </button>
-            </div>
-        </div>
+    # 3. 계정 실제 서버 지역(kr, ap 등) 자동 감지
+    detected_region = "kr"
+    if id_token:
+        try:
+            geo_res = session.put(PAS_GEO_URL, json={"id_token": id_token}, headers=headers, timeout=10)
+            if geo_res.status_code == 200:
+                live_shard = geo_res.json().get("affinities", {}).get("live")
+                if live_shard:
+                    detected_region = live_shard
+        except Exception:
+            pass
 
-        <div class="px-4 mt-4 flex items-center justify-between text-xs text-gray-400">
-            <span id="section-title" class="font-bold text-gray-200">오늘의 추천 스킨 (4)</span>
-            <div class="flex items-center gap-1.5 bg-riot-card px-2.5 py-1 rounded-md border border-riot-border">
-                <i class="fa-regular fa-clock text-riot-accent"></i>
-                <span id="countdown-timer" class="font-mono font-bold text-gray-200">--:--:--</span>
-            </div>
-        </div>
+    return {
+        "access_token": access_token,
+        "entitlements_token": entitlements_token,
+        "puuid": puuid,
+        "region": detected_region,
+        "display_name": f"{game_name}#{tag_line}" if tag_line else game_name
+    }
 
-        <main id="daily-section" class="px-4 mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4"></main>
-        <main id="night-section" class="hidden px-4 mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3"></main>
-    </div>
+def fetch_storefront(auth_info, region="auto"):
+    """실제 계정의 일일 상점 및 야시장 데이터를 조회합니다."""
+    client_version = get_riot_client_version()
+    puuid = auth_info["puuid"]
+    shard = auth_info.get("region", "kr") if region == "auto" else region
+    
+    headers = {
+        "Authorization": f"Bearer {auth_info['access_token']}",
+        "X-Riot-Entitlements-JWT": auth_info["entitlements_token"],
+        "X-Riot-ClientPlatform": "ew0KCSJwbGF0Zm9ybVR5cGUiOiAiUEMiLA0KCSJwbGF0Zm9ybU9TIjogIldpbmRvd3MiLA0KCSJwbGF0Zm9ybU9TVmVyc2lvbiI6ICIxMC4wLjE5MDQyLjEuMjU2LjY0Yml0IiwNCgkicGxhdGZvcm1DaGlwc2V0IjogIlVua25vd24iDQp9",
+        "X-Riot-ClientVersion": client_version
+    }
 
-    <script>
-        const loginScreen = document.getElementById('login-screen');
-        const storeScreen = document.getElementById('store-screen');
-        const loginForm = document.getElementById('login-form');
-        const loginBtn = document.getElementById('login-btn');
-        const loginIcon = document.getElementById('login-icon');
-        const errorBox = document.getElementById('error-box');
-        const logoutBtn = document.getElementById('logout-btn');
-        const userDisplay = document.getElementById('user-display');
-        const tabDaily = document.getElementById('tab-daily');
-        const tabNight = document.getElementById('tab-night');
-        const dailySection = document.getElementById('daily-section');
-        const nightSection = document.getElementById('night-section');
-        const sectionTitle = document.getElementById('section-title');
-        const countdownTimer = document.getElementById('countdown-timer');
+    # Storefront v3 POST 호출 (실패 시 v2 GET 폴백)
+    store_v3_url = f"https://pd.{shard}.a.pvp.net/store/v3/storefront/{puuid}"
+    res = requests.post(store_v3_url, headers=headers, json={}, timeout=10)
+    if res.status_code != 200:
+        store_v2_url = f"https://pd.{shard}.a.pvp.net/store/v2/storefront/{puuid}"
+        res = requests.get(store_v2_url, headers=headers, timeout=10)
 
-        let timerInterval = null;
+    if res.status_code != 200:
+        raise Exception(f"상점 데이터를 불러오지 못했습니다. 서버 지역({shard})을 확인해 주세요. (HTTP {res.status_code})")
 
-        function startTimer(seconds) {
-            if (timerInterval) clearInterval(timerInterval);
-            let remaining = seconds > 0 ? seconds : 0;
-            function update() {
-                const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
-                const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
-                const s = String(remaining % 60).padStart(2, '0');
-                countdownTimer.textContent = `${h}:${m}:${s}`;
-                if (remaining > 0) remaining--;
-            }
-            update();
-            timerInterval = setInterval(update, 1000);
-        }
+    return res.json()
 
-        function renderDaily(skins) {
-            if (!skins || skins.length === 0) {
-                dailySection.innerHTML = `<div class="col-span-full text-center py-12 text-gray-400 text-sm">표시할 일일 상점 스킨이 없습니다.</div>`;
-                return;
-            }
-            dailySection.innerHTML = skins.map(skin => `
-                <div class="bg-riot-card rounded-2xl border border-riot-border overflow-hidden shadow-lg flex flex-col justify-between p-4">
-                    <div class="flex items-start justify-between mb-2">
-                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">${skin.tier || 'Daily'}</span>
-                        <div class="flex items-center gap-1 text-sm font-black text-white">
-                            <i class="fa-solid fa-gem text-cyan-400 text-xs"></i>
-                            <span>${Number(skin.vp).toLocaleString()}</span>
-                        </div>
-                    </div>
-                    <div class="h-32 flex items-center justify-center my-2">
-                        <img src="${skin.icon || 'https://placehold.co/400x160/1f2937/9ca3af?text=No+Image'}" alt="${skin.name}" class="max-h-full max-w-full object-contain">
-                    </div>
-                    <div class="pt-2 border-t border-riot-border/60">
-                        <h3 class="text-sm font-bold text-gray-100 truncate">${skin.name}</h3>
-                    </div>
-                </div>
-            `).join('');
-        }
+@app.route('/')
+def index():
+    """프론트엔드 HTML 파일 제공"""
+    return send_from_directory('.', 'valorant_shop.html')
 
-        function renderNight(skins) {
-            if (!skins || skins.length === 0) {
-                nightSection.innerHTML = `<div class="col-span-full text-center py-12 text-gray-400 text-sm">현재 열린 야.시장이 없습니다.</div>`;
-                return;
-            }
-            nightSection.innerHTML = skins.map(skin => `
-                <div class="perspective h-48 cursor-pointer select-none" onclick="this.classList.toggle('card-flipped')">
-                    <div class="card-inner">
-                        <div class="card-front bg-gradient-to-br from-indigo-900 via-purple-900 to-riot-card border border-purple-500/40 flex flex-col items-center justify-center p-3 shadow-lg">
-                            <i class="fa-solid fa-sparkles text-purple-300 text-2xl mb-2"></i>
-                            <span class="text-xs font-bold text-purple-100">탭하여 열기</span>
-                        </div>
-                        <div class="card-back bg-riot-card border border-amber-500/50 p-3 flex flex-col justify-between shadow-xl">
-                            <div class="flex items-center justify-between">
-                                <span class="text-[11px] font-black text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">-${skin.discount}%</span>
-                                <span class="text-[10px] text-gray-400 line-through">${Number(skin.vp).toLocaleString()}</span>
-                            </div>
-                            <div class="h-20 flex items-center justify-center">
-                                <img src="${skin.icon || 'https://placehold.co/300x140/1f2937/9ca3af?text=No+Image'}" alt="${skin.name}" class="max-h-full max-w-full object-contain">
-                            </div>
-                            <div>
-                                <p class="text-[11px] font-bold text-white truncate">${skin.name}</p>
-                                <p class="text-xs font-black text-amber-400 flex items-center gap-1 mt-0.5">
-                                    <i class="fa-solid fa-gem text-[10px]"></i>
-                                    ${Number(skin.discounted_vp).toLocaleString()} VP
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-        }
+@app.route('/api/store', methods=['POST'])
+def get_store_api():
+    """프론트엔드로부터 토큰 URL을 받아 실제 상점 데이터를 반환"""
+    body = request.get_json() or {}
+    token_url = body.get("token_url", "").strip()
+    region = body.get("region", "auto").strip()
 
-        loginForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const username = document.getElementById('riot-id').value.trim();
-            const password = document.getElementById('riot-pw').value.trim();
+    if not token_url:
+        return jsonify({"success": False, "error": "복사한 로그인 주소를 붙여넣어 주세요."}), 400
 
-            errorBox.classList.add('hidden');
-            loginBtn.disabled = true;
-            loginIcon.className = 'fa-solid fa-spinner fa-spin text-2xl';
+    try:
+        skin_db = load_skin_database()
+        auth_info = authenticate_with_token(token_url)
+        store_data = fetch_storefront(auth_info, region)
 
-            try {
-                const res = await fetch('/api/store', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username, password, region: 'kr' })
-                });
+        daily_offers = store_data.get("SkinsPanelLayout", {}).get("SingleItemStoreOffers", [])
+        remaining_seconds = store_data.get("SkinsPanelLayout", {}).get("SingleItemOffersRemainingDurationInSeconds", 0)
+        
+        daily_skins = []
+        for offer in daily_offers:
+            item_uuid = offer["OfferID"]
+            vp_cost = offer["Cost"].get("85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741", 0)
+            info = skin_db.get(item_uuid, {"name": "알 수 없는 스킨", "icon": None})
+            daily_skins.append({
+                "id": item_uuid,
+                "name": info["name"],
+                "icon": info["icon"],
+                "vp": vp_cost,
+                "tier": "Daily"
+            })
 
-                const data = await res.json();
-                if (!res.ok || !data.success) {
-                    throw new Error(data.error || '로그인 또는 상점 조회에 실패했습니다.');
-                }
+        night_market_skins = []
+        bonus_store = store_data.get("BonusStore")
+        if bonus_store and "BonusStoreOffers" in bonus_store:
+            for offer in bonus_store["BonusStoreOffers"]:
+                inner_offer = offer["Offer"]
+                item_uuid = inner_offer["OfferID"]
+                original_vp = inner_offer["Cost"].get("85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741", 0)
+                discount_percent = offer.get("DiscountPercent", 0)
+                discount_vp = offer.get("DiscountCosts", {}).get("85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741", original_vp)
+                info = skin_db.get(item_uuid, {"name": "알 수 없는 스킨", "icon": None})
+                
+                night_market_skins.append({
+                    "id": item_uuid,
+                    "name": info["name"],
+                    "icon": info["icon"],
+                    "vp": original_vp,
+                    "discount": discount_percent,
+                    "discounted_vp": discount_vp,
+                    "tier": "Night Market"
+                })
 
-                userDisplay.textContent = data.user || username;
-                renderDaily(data.daily_skins);
-                renderNight(data.night_market_skins);
-                startTimer(data.remaining_seconds || 0);
+        return jsonify({
+            "success": True,
+            "user": auth_info["display_name"],
+            "remaining_seconds": remaining_seconds,
+            "daily_skins": daily_skins,
+            "night_market_skins": night_market_skins
+        })
 
-                loginScreen.classList.add('hidden');
-                storeScreen.classList.remove('hidden');
-            } catch (err) {
-                errorBox.textContent = err.message || '서버에 연결할 수 없습니다.';
-                errorBox.classList.remove('hidden');
-            } finally {
-                loginBtn.disabled = false;
-                loginIcon.className = 'fa-solid fa-arrow-right text-2xl';
-            }
-        });
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 401
 
-        logoutBtn.addEventListener('click', () => {
-            if (timerInterval) clearInterval(timerInterval);
-            storeScreen.classList.add('hidden');
-            loginScreen.classList.remove('hidden');
-            document.getElementById('riot-pw').value = '';
-        });
-
-        tabDaily.addEventListener('click', () => {
-            tabDaily.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition bg-riot-accent text-white shadow';
-            tabNight.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition text-gray-400 hover:text-white';
-            dailySection.classList.remove('hidden');
-            nightSection.classList.add('hidden');
-            sectionTitle.textContent = '오늘의 추천 스킨 (4)';
-        });
-
-        tabNight.addEventListener('click', () => {
-            tabNight.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition bg-purple-600 text-white shadow';
-            tabDaily.className = 'tab-btn py-2.5 rounded-lg text-sm font-bold transition text-gray-400 hover:text-white';
-            nightSection.classList.remove('hidden');
-            dailySection.classList.add('hidden');
-            sectionTitle.textContent = '야.시장 (카드를 탭하여 확인)';
-        });
-    </script>
-</body>
-</html>
+if __name__ == '__main__':
+    port = int(os.environ.get("PORT", 5000))
+    load_skin_database()
+    app.run(host='0.0.0.0', port=port, debug=False)
